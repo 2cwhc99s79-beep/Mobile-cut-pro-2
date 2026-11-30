@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#17251d">
+<link rel="manifest" href="manifest.json">
+<title>Mobile Cut Pro</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f2;color:#18231c;font-family:system-ui,-apple-system,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{background:#17251d;color:white;padding:22px 18px 18px}header h1{margin:0;font-size:23px}header p{opacity:.75;margin:6px 0 0}
+.wrap{max-width:760px;margin:auto;padding:14px}.card{background:white;border-radius:16px;padding:16px;margin:12px 0;box-shadow:0 2px 12px #0000000c}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}label{font-size:13px;font-weight:650}input,select{width:100%;margin-top:5px;padding:12px;border:1px solid #d6ddd7;border-radius:10px;font-size:16px;background:white}
+button{border:0;border-radius:12px;padding:13px 15px;font-weight:700;font-size:15px;background:#1f6845;color:white;width:100%;margin-top:12px}.secondary{background:#e8efe9;color:#163d2a}
+h2{font-size:18px;margin:4px 0 12px}h3{font-size:15px;margin:16px 0 6px}table{width:100%;border-collapse:collapse;font-size:13px;display:block;overflow-x:auto}th,td{text-align:left;padding:9px 5px;border-bottom:1px solid #e8ece8;white-space:nowrap}
+canvas{display:block;width:100%;height:auto;border:1px solid #e3e7e3;border-radius:10px;background:#f7f9f7}.note{font-size:12px;color:#66736a;line-height:1.45}.tag{display:inline-block;background:#e6f3eb;padding:4px 8px;border-radius:99px;font-size:12px}
+.summary{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.summary span{background:#eef3ef;border-radius:9px;padding:7px 9px;font-size:12px}
+@media print{header,.input-card,.no-print{display:none!important}.card{box-shadow:none;break-inside:avoid}body{background:white}.wrap{max-width:none;padding:0}}
+</style>
+</head>
+<body>
+<header><h1>🪚 Mobile Cut Pro</h1><p>Progetta · calcola · prepara il taglio</p></header>
+<main class="wrap">
+<div class="card input-card"><h2>Dimensioni carcassa (mm)</h2><div class="grid">
+<div><label>Larghezza</label><input id="w" type="number" min="1" value="1200"></div><div><label>Altezza</label><input id="h" type="number" min="1" value="2000"></div>
+<div><label>Profondità</label><input id="d" type="number" min="1" value="600"></div><div><label>Spessore pannello</label><input id="t" type="number" min="1" value="18"></div>
+<div><label>Fondo (spessore)</label><input id="b" type="number" min="1" value="8"></div><div><label>Ripiani interni</label><input id="s" type="number" min="0" value="3"></div>
+<div><label>Numero ante</label><input id="doors" type="number" min="0" value="2"></div><div><label>Numero cassetti</label><input id="drawers" type="number" min="0" value="0"></div>
+<div><label>Lastra larghezza</label><input id="sw" type="number" min="1" value="2800"></div><div><label>Lastra altezza</label><input id="sh" type="number" min="1" value="2070"></div>
+<div><label>Kerf lama (mm)</label><input id="kerf" type="number" min="0" value="3"></div><div><label>Fondo</label><select id="back"><option value="rear">Applicato dietro</option><option value="inside">Inserito (semplificato)</option></select></div>
+</div><button id="generate">Genera lista taglio e schema</button></div>
+<div class="card" id="results" hidden><h2>Lista pezzi <span class="tag">quote in mm</span></h2><div id="list"></div><button class="secondary no-print" id="copy">Copia lista</button><button class="secondary no-print" id="print">Stampa / PDF</button></div>
+<div class="card" id="layout" hidden><h2>Schema pannelli</h2><div id="layouts"></div><p class="note">Schema di nesting rettangolare con rotazione dei pezzi e kerf considerato. È un'ottimizzazione euristica: prima del taglio controlla venatura, bordi, squadratura, finiture e lavorazioni. Le quote sono in millimetri.</p></div>
+<div class="card"><h2>Installazione</h2><p class="note">Apri il sito in Safari e scegli Condividi → Aggiungi alla schermata Home.</p></div>
+</main>
+<script>
+let pieces=[];
+const $=id=>document.getElementById(id);
+function gen(){
+ const W=+$('w').value,H=+$('h').value,D=+$('d').value,T=+$('t').value,B=+$('b').value,S=+$('s').value,doors=+$('doors').value,drawers=+$('drawers').value;
+ const sw=+$('sw').value,sh=+$('sh').value,kerf=+$('kerf').value;
+ if([W,H,D,T,B,S,doors,drawers,sw,sh,kerf].some(x=>!Number.isFinite(x)||x<0)||W<=2*T||H<=T||D<=B||T===0||sw<=0||sh<=0){alert('Controlla le dimensioni inserite.');return}
+ let bodyD=$('back').value==='rear'?D-B:D,innerW=W-2*T;
+ pieces=[{name:'Fianco',qty:2,a:H,c:bodyD,th:T},{name:'Top',qty:1,a:innerW,c:bodyD,th:T},{name:'Base',qty:1,a:innerW,c:bodyD,th:T}];
+ if(S)pieces.push({name:'Ripiano',qty:S,a:innerW,c:bodyD,th:T});
+ if(doors)pieces.push({name:'Anta (indicativa)',qty:doors,a:H-3,c:W/doors-2,th:T});
+ if(drawers){let dw=innerW-40,dd=Math.min(bodyD-50,450),dh=150;if(dw<=0||dd<=0){alert('Dimensioni insufficienti per i cassetti.');return}pieces.push({name:'Frontale cassetto (indicativo)',qty:drawers,a:dh,c:dw,th:T},{name:'Fianco cassetto (indicativo)',qty:drawers*2,a:dd,c:dh-30,th:12},{name:'Traverso cassetto (indicativo)',qty:drawers*2,a:dw-40,c:dh-30,th:12},{name:'Fondo cassetto (indicativo)',qty:drawers,a:dw-40,c:dd-24,th:6})}
+ pieces.push({name:'Pannello posteriore',qty:1,a:W,c:H,th:B});
+ let html='<table><thead><tr><th>Elemento</th><th>Qtà</th><th>Misura 1</th><th>Misura 2</th><th>Sp.</th></tr></thead><tbody>';
+ pieces.forEach(p=>html+=`<tr><td>${p.name}</td><td>${p.qty}</td><td>${Math.round(p.a)}</td><td>${Math.round(p.c)}</td><td>${p.th}</td></tr>`);html+='</tbody></table>';
+ $('list').innerHTML=html;$('results').hidden=false;
+ makeLayout(sw,sh,kerf);$('layout').hidden=false;
+}
+function packRectangles(items, sw, sh, kerf){
+ // MaxRects best-short-side-fit: ogni pezzo viene inserito nello spazio libero più adatto.
+ let sheets=[];
+ items.sort((a,b)=>Math.max(b.w,b.h)-Math.max(a.w,a.h)||b.w*b.h-a.w*a.h);
+ for(const item of items){
+   let best=null;
+   for(let si=0;si<sheets.length;si++){
+     const sheet=sheets[si];
+     for(let fi=0;fi<sheet.free.length;fi++){
+       const f=sheet.free[fi];
+       for(const rot of [false,true]){
+         const w=rot?item.h:item.w,h=rot?item.w:item.h;
+         const rw=w+(kerf||0),rh=h+(kerf||0);
+         if(rw<=f.w&&rh<=f.h){
+           const short=Math.min(f.w-rw,f.h-rh),long=Math.max(f.w-rw,f.h-rh);
+           const score=short*100000+long;
+           if(!best||score<best.score)best={si,fi,x:f.x,y:f.y,w,h,rw,rh,rot,score};
+         }
+       }
+     }
+   }
+   if(!best){
+     const choices=[{w:item.w,h:item.h,rot:false},{w:item.h,h:item.w,rot:true}].filter(q=>q.w+kerf<=sw&&q.h+kerf<=sh);
+     if(!choices.length){item.unplaced=true;continue}
+     const q=choices.sort((a,b)=>b.w*b.h-a.w*a.h)[0];
+     const sheet={placed:[],free:[{x:0,y:0,w:sw,h:sh}]};sheets.push(sheet);
+     best={si:sheets.length-1,fi:0,x:0,y:0,w:q.w,h:q.h,rw:q.w+kerf,rh:q.h+kerf,rot:q.rot};
+   }
+   const sheet=sheets[best.si],f=sheet.free.splice(best.fi,1)[0];
+   sheet.placed.push({...item,x:best.x,y:best.y,w:best.w,h:best.h,rot:best.rot});
+   const usedW=best.rw,usedH=best.rh;
+   // Split free rectangle into right and bottom residual spaces.
+   const right={x:f.x+usedW,y:f.y,w:f.w-usedW,h:usedH};
+   const bottom={x:f.x,y:f.y+usedH,w:f.w,h:f.h-usedH};
+   if(right.w>0&&right.h>0)sheet.free.push(right);
+   if(bottom.w>0&&bottom.h>0)sheet.free.push(bottom);
+   // Remove free rectangles contained in another free rectangle.
+   for(let i=sheet.free.length-1;i>=0;i--)for(let j=0;j<sheet.free.length;j++)if(i!==j){
+     const a=sheet.free[i],b=sheet.free[j];
+     if(a.x>=b.x&&a.y>=b.y&&a.x+a.w<=b.x+b.w&&a.y+a.h<=b.y+b.h){sheet.free.splice(i,1);break}
+   }
+ }
+ return sheets;
+}
+function makeLayout(sw,sh,kerf){
+ const groups={};
+ pieces.forEach(p=>{if(!groups[p.th])groups[p.th]=[];for(let i=0;i<p.qty;i++)groups[p.th].push({name:p.name,w:Math.round(p.a),h:Math.round(p.c)})});
+ let html='',allCanvases=[];
+ for(const thick of Object.keys(groups).sort((a,b)=>Number(a)-Number(b))){
+   const items=groups[thick],bad=items.filter(p=>p.w<=0||p.h<=0||(!((p.w+kerf<=sw&&p.h+kerf<=sh)||(p.h+kerf<=sw&&p.w+kerf<=sh))));
+   const valid=items.filter(p=>!bad.includes(p));
+   const sheets=packRectangles(valid,sw,sh,kerf);
+   html+=`<h3>Spessore ${thick} mm · ${sheets.length} lastra/e</h3>`;
+   if(bad.length)html+=`<p class="note" style="color:#a33">Attenzione: ${bad.length} pezzo/i non entrano nella lastra o hanno misure non valide: ${bad.map(p=>p.name+' '+p.w+'×'+p.h).join(', ')}</p>`;
+   sheets.forEach((s,i)=>{
+     html+=`<p class="note">Lastra ${i+1} — ${sw} × ${sh} mm · ${s.placed.length} pezzi</p><canvas width="${sw}" height="${sh}" data-sheet="${i}" data-thick="${thick}"></canvas>`;
+     allCanvases.push(s.placed);
+   });
+ }
+ $('layouts').innerHTML=html;
+ document.querySelectorAll('#layouts canvas').forEach((canvas,index)=>{
+   const ctx=canvas.getContext('2d'),placed=allCanvases[index],scale=canvas.width/ sw;
+   ctx.fillStyle='#f7f9f7';ctx.fillRect(0,0,canvas.width,canvas.height);
+   ctx.strokeStyle='#405b49';ctx.lineWidth=Math.max(2,sw/1400);ctx.strokeRect(0,0,sw,sh);
+   placed.forEach((p,i)=>{
+     ctx.fillStyle=`hsl(${(i*53+115)%360} 35% 82%)`;ctx.fillRect(p.x,p.y,p.w,p.h);
+     ctx.strokeStyle='#31533d';ctx.lineWidth=Math.max(2,sw/1800);ctx.strokeRect(p.x,p.y,p.w,p.h);
+     ctx.fillStyle='#17251d';const fs=Math.max(18,Math.min(34,Math.round(sw/85)));ctx.font=`${fs}px system-ui`;
+     const label=p.name.length>17?p.name.slice(0,16)+'…':p.name;
+     ctx.fillText(label,p.x+8,p.y+fs+5);
+     ctx.font=`${Math.max(15,Math.round(fs*.78))}px system-ui`;
+     ctx.fillText(`${p.w} × ${p.h}${p.rot?' ↻':''}`,p.x+8,p.y+fs*2+8);
+   });
+ });
+}
+$('generate').onclick=gen;
+$('copy').onclick=()=>navigator.clipboard?.writeText('LISTA TAGLIO\n'+pieces.map(p=>`${p.name} | ${p.qty} | ${Math.round(p.a)} x ${Math.round(p.c)} | sp ${p.th} mm`).join('\n')).then(()=>alert('Copiata')).catch(()=>alert('Copia non disponibile'));
+$('print').onclick=()=>window.print();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
